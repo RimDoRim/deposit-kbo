@@ -1,0 +1,142 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String         @id @default(uuid())
+  email         String         @unique
+  passwordHash  String         @map("password_hash")
+  name          String
+  phone         String?
+  teamId        Int?           @map("team_id")
+  team          KboTeam?       @relation(fields: [teamId], references: [id])
+  account       Account?
+  subscriptions Subscription[]
+  refreshTokens RefreshToken[]
+  createdAt     DateTime       @default(now()) @map("created_at")
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique @db.VarChar(512)
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("refresh_tokens")
+}
+
+model Account {
+  id            String         @id @default(uuid())
+  userId        String         @unique @map("user_id")
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  balance       Decimal        @default(1000000) @db.Decimal(15, 2)
+  createdAt     DateTime       @default(now()) @map("created_at")
+  transactions  Transaction[]
+  subscriptions Subscription[]
+
+  @@map("accounts")
+}
+
+model Transaction {
+  id        String          @id @default(uuid())
+  accountId String          @map("account_id")
+  account   Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  type      TransactionType
+  amount    Decimal         @db.Decimal(15, 2)
+  memo      String?
+  createdAt DateTime        @default(now()) @map("created_at")
+
+  @@map("transactions")
+}
+
+enum TransactionType {
+  DEPOSIT
+  WITHDRAWAL
+  INTEREST
+  INITIAL
+}
+
+model KboTeam {
+  id            Int            @id @default(autoincrement())
+  name          String         @unique
+  shortName     String         @map("short_name")
+  logoUrl       String?        @map("logo_url")
+  users         User[]
+  stats         KboTeamStat[]
+  subscriptions Subscription[]
+
+  @@map("kbo_teams")
+}
+
+model KboTeamStat {
+  id               Int      @id @default(autoincrement())
+  teamId           Int      @map("team_id")
+  team             KboTeam  @relation(fields: [teamId], references: [id])
+  date             DateTime @db.Date
+  gamesPlayed      Int      @map("games_played")
+  wins             Int
+  losses           Int
+  draws            Int
+  winRate          Decimal  @map("win_rate") @db.Decimal(5, 3)
+  consecutiveWins  Int      @default(0) @map("consecutive_wins")
+  consecutiveLoses Int      @default(0) @map("consecutive_loses")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@unique([teamId, date])
+  @@map("kbo_team_stats")
+}
+
+model Product {
+  id            Int            @id @default(autoincrement())
+  name          String
+  type          ProductType
+  baseRate      Decimal        @map("base_rate") @db.Decimal(5, 2)
+  ratePerWin    Decimal?       @map("rate_per_win") @db.Decimal(5, 2)
+  maxRate       Decimal        @map("max_rate") @db.Decimal(5, 2)
+  minRate       Decimal        @map("min_rate") @db.Decimal(5, 2)
+  subscriptions Subscription[]
+
+  @@map("products")
+}
+
+enum ProductType {
+  A
+  B
+  C
+}
+
+model Subscription {
+  id        String             @id @default(uuid())
+  userId    String             @map("user_id")
+  user      User               @relation(fields: [userId], references: [id])
+  accountId String             @map("account_id")
+  account   Account            @relation(fields: [accountId], references: [id])
+  productId Int                @map("product_id")
+  product   Product            @relation(fields: [productId], references: [id])
+  teamId    Int                @map("team_id")
+  team      KboTeam            @relation(fields: [teamId], references: [id])
+  principal Decimal            @db.Decimal(15, 2)
+  termWeeks Int                @map("term_weeks")
+  startDate DateTime           @map("start_date") @db.Date
+  endDate   DateTime           @map("end_date") @db.Date
+  status    SubscriptionStatus @default(ACTIVE)
+  finalRate Decimal?           @map("final_rate") @db.Decimal(5, 2)
+  settledAt DateTime?          @map("settled_at")
+
+  @@map("subscriptions")
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  MATURED
+  CANCELLED
+}
