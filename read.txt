@@ -1,0 +1,376 @@
+==============================================
+KBO 연동 단기 예금 서비스 - 프로젝트 명세서 v2
+==============================================
+
+## 프로젝트 개요
+KBO 프로야구 경기 결과에 연동된 이자율을 제공하는 가상 단기 예금 서비스.
+유저는 응원 팀을 선택하고, 해당 팀의 경기 성적에 따라 이자율이 결정되는
+예금 상품에 가입할 수 있다.
+
+목적: 금융권 취업 포트폴리오용 (뱅킹 도메인 + 외부 지표 연동 구조화 상품 구현)
+
+
+==============================================
+## 기술 스택
+==============================================
+
+프론트엔드:
+- Vue 3 (Composition API, <script setup> 방식)
+- Vite (빌드 도구)
+- JavaScript ES6+
+- Bootstrap 5 (CDN)
+- Font Awesome 6 (CDN)
+- Pinia (상태 관리)
+- Vue Router 4
+- Axios (HTTP 클라이언트)
+- 배포: Vercel 또는 Netlify
+
+백엔드:
+- Node.js + Express
+- JavaScript ES6+
+- 배포: Render
+
+데이터베이스:
+- PostgreSQL
+- ORM: Prisma
+
+인증:
+- JWT (Access Token + Refresh Token)
+- 토큰은 localStorage에 저장
+
+외부 데이터:
+- KBO 팀 순위 페이지 크롤링 (Puppeteer + Cheerio)
+- 대상 URL: https://www.koreabaseball.com/Record/TeamRank/TeamRankDaily.aspx
+- 주기: 매일 00:10 자동 실행 (node-cron)
+- 크롤링 라이브러리: Puppeteer, Cheerio
+
+
+==============================================
+## 프로젝트 구조 (프론트엔드)
+==============================================
+
+src/
+├── main.js
+├── App.vue
+├── router/
+│   └── index.js              ← 라우터 + 인증 가드
+├── stores/
+│   ├── authStore.js          ← 로그인 상태, JWT 관리
+│   ├── accountStore.js       ← 계좌 잔액, 거래 내역
+│   └── subscriptionStore.js  ← 예금 가입 상태
+├── views/
+│   ├── Home.vue              ← 랜딩 페이지
+│   ├── Login.vue             ← 로그인
+│   ├── Register.vue          ← 회원가입
+│   ├── Dashboard.vue         ← 메인 대시보드
+│   ├── Products.vue          ← 상품 목록 (3종 비교)
+│   ├── Subscribe.vue         ← 가입 플로우
+│   ├── SubscriptionDetail.vue ← 가입 상세
+│   └── Profile.vue           ← 마이페이지 (팀 변경)
+└── components/
+    ├── Navbar.vue
+    ├── AccountCard.vue       ← 잔액 카드
+    ├── ProductCard.vue       ← 상품 카드
+    ├── SubscriptionCard.vue  ← 가입 내역 카드
+    └── TransactionList.vue   ← 거래 내역
+
+
+==============================================
+## 유저 플로우
+==============================================
+
+1. 회원가입 (/register)
+   - 이메일 + 비밀번호 입력
+   - 가입 시 가상 계좌 자동 개설
+   - 초기 잔액: 1,000,000원 (가상 머니) 자동 지급
+
+2. 로그인 (/login)
+   - JWT 발급 → localStorage 저장 (authStore)
+   - 대시보드로 이동
+
+3. 팀 선택
+   - 첫 로그인 시 KBO 10개 구단 중 1개 선택
+   - 이후 마이페이지에서 변경 가능
+
+4. 예금 상품 선택 (/products)
+   - 이율 방식 3가지 카드로 비교 표시
+   - "가입하기" 클릭 → 가입 플로우
+
+5. 가입 플로우 (/subscribe)
+   - 팀 확인 → 기간 선택 → 원금 입력 → 확인
+   - 예상 이자 미리보기 (현재 팀 승률 기준 예상치)
+
+6. 대시보드 (/dashboard)
+   - 내 잔액 카드
+   - 가입 중인 예금 목록 + 현재 예상 이율
+   - 최근 거래 내역
+
+7. 만기 시 자동 정산
+   - 서버 Cron Job이 만기일 도래 시 자동 처리
+   - 원금 + 이자 계좌로 지급
+   - 대시보드에 반영
+
+
+==============================================
+## 이율 상품 3종
+==============================================
+
+[상품 A] 누적 승리 기반 - "승리 적립형"
+  - 기본 이율: 연 2%
+  - 승리 1회당: +0.3% 추가
+  - 최대 이율: 연 10%
+  - 최저 보장: 연 1%
+  - 계산 기준: 가입 기간 내 총 승리 수
+
+  예시) 8주 가입, 20승 → 2% + (20 × 0.3%) = 8%
+
+
+[상품 B] 승률 구간제 - "승률 연동형"
+  - 만기 시점 팀 누적 승률 기준
+  - 승률 60% 이상 → 연 10%
+  - 승률 50~60%   → 연 6%
+  - 승률 40~50%   → 연 3%
+  - 승률 40% 미만 → 연 1% (최저 보장)
+
+  설명: ELS(주가연계증권)의 기초자산 구간 구조와 동일한 설계
+
+
+[상품 C] 연속 승패 보너스 - "연승 보너스형"
+  - 기본 이율: 연 3%
+  - 3연승 달성 시마다: +1% 보너스 적립
+  - 3연패 발생 시마다: -0.5% 차감
+  - 최저 보장: 연 1%
+  - 최대 이율: 연 15%
+
+공통 조건:
+  - 원금 손실 없음 (예금자 보호 개념 적용)
+  - 이자는 만기 시 단리 계산
+  - 중도 해지 시 기본 이율 1% 적용
+
+기간 선택지:
+  - 4주 / 8주 / 12주 / 28주
+
+
+==============================================
+## API 명세 (백엔드)
+==============================================
+
+[인증]
+POST   /api/auth/signup          회원가입 + 계좌 자동 개설
+POST   /api/auth/login           로그인 → JWT 발급
+POST   /api/auth/refresh         토큰 갱신
+POST   /api/auth/logout          로그아웃
+
+[유저]
+GET    /api/users/me             내 정보 조회
+PATCH  /api/users/me/team        응원 팀 변경
+
+[계좌]
+GET    /api/accounts/me          내 계좌 잔액 조회
+GET    /api/accounts/me/history  거래 내역 조회
+
+[상품]
+GET    /api/products             예금 상품 목록 (3종)
+GET    /api/products/:id         상품 상세 + 현재 예상 이율
+
+[가입]
+POST   /api/subscriptions        예금 가입
+GET    /api/subscriptions/me     내 가입 내역
+GET    /api/subscriptions/:id    가입 상세 (현재 이율 상태 포함)
+DELETE /api/subscriptions/:id    중도 해지
+
+[KBO 데이터]
+GET    /api/kbo/teams            구단 목록
+GET    /api/kbo/teams/:teamId/stats  구단 현재 성적 (승/패/승률)
+
+[내부 Cron - 외부 노출 X]
+POST   /internal/kbo/sync        KBO 팀 순위 크롤링 + DB 저장 (매일 실행)
+POST   /internal/subscriptions/settle  만기 도래 예금 자동 정산
+
+
+==============================================
+## KBO 크롤링 상세 명세
+==============================================
+
+대상 URL:
+  https://www.koreabaseball.com/Record/TeamRank/TeamRankDaily.aspx
+
+크롤링 방식:
+  - Puppeteer로 헤드리스 브라우저 실행 (JS 렌더링 대기)
+  - waitForSelector로 테이블 로딩 확인 후 HTML 추출
+  - Cheerio로 테이블 파싱
+
+수집 데이터 (팀별):
+  - 팀명
+  - 경기 수
+  - 승 (W)
+  - 패 (L)
+  - 무 (D)
+  - 승률 (WR)
+  - 연속 (연승/연패 문자열 ex. "3연승")
+
+실행 주기:
+  - node-cron: '10 0 * * *'  (매일 00:10)
+  - 이유: 자정 이후 경기 결과가 확정되는 타이밍
+
+처리 흐름:
+  1. Puppeteer로 페이지 열기
+  2. 테이블 렌더링 대기 (waitForSelector)
+  3. Cheerio로 각 팀 행 파싱
+  4. kbo_team_stats 테이블에 upsert (날짜 기준)
+  5. 연승/연패 카운트 계산 후 kbo_game_results에 반영
+  6. 브라우저 종료
+
+연속 승패 파싱 로직:
+  - "3연승" → consecutive_wins: 3, consecutive_loses: 0
+  - "2연패" → consecutive_wins: 0, consecutive_loses: 2
+  - 상품 C (연승 보너스형) 이자율 계산에 사용됨
+
+예외 처리:
+  - 우천취소 / 더블헤더 / 비시즌 기간 고려
+  - 크롤링 실패 시 이전 데이터 유지 (덮어쓰지 않음)
+  - 실패 로그 기록
+
+
+==============================================
+## DB 스키마
+==============================================
+
+[users]
+- id (uuid)
+- email
+- password_hash
+- team_id (FK → kbo_teams)
+- created_at
+
+[accounts]
+- id (uuid)
+- user_id (FK → users)
+- balance (decimal)
+- created_at
+
+[transactions]
+- id (uuid)
+- account_id (FK → accounts)
+- type (DEPOSIT / WITHDRAWAL / INTEREST / INITIAL)
+- amount (decimal)
+- memo
+- created_at
+
+[kbo_teams]
+- id
+- name (ex. 삼성 라이온즈)
+- short_name (ex. 삼성)
+- logo_url
+
+[kbo_team_stats]           ← 매일 크롤링 결과 저장
+- id
+- team_id (FK → kbo_teams)
+- date                    크롤링 날짜 (unique per team)
+- games_played
+- wins
+- losses
+- draws
+- win_rate                승률 소수 (ex. 0.623)
+- consecutive_wins        현재 연승 수
+- consecutive_loses       현재 연패 수
+- created_at
+
+[products]
+- id
+- name
+- type (A / B / C)
+- base_rate
+- rate_per_win       (상품 A용)
+- max_rate
+- min_rate
+
+[subscriptions]
+- id (uuid)
+- user_id (FK → users)
+- account_id (FK → accounts)
+- product_id (FK → products)
+- team_id (FK → kbo_teams)
+- principal (원금)
+- term_weeks (4 / 8 / 12 / 28)
+- start_date
+- end_date
+- status (ACTIVE / MATURED / CANCELLED)
+- final_rate (만기 시 확정, 평소 null)
+- settled_at
+
+
+==============================================
+## Vue Router 구성
+==============================================
+
+router/index.js:
+- 비로그인 시 /login, /register, / 만 접근 가능
+- 로그인 필요 페이지: meta: { requiresAuth: true }
+- beforeEach 가드에서 localStorage JWT 확인
+- 로그인 상태에서 /login 접근 시 /dashboard로 리다이렉트
+
+라우트 목록:
+/                     Home.vue         (공개)
+/login                Login.vue        (공개)
+/register             Register.vue     (공개)
+/dashboard            Dashboard.vue    (인증 필요)
+/products             Products.vue     (인증 필요)
+/subscribe            Subscribe.vue    (인증 필요)
+/subscriptions/:id    SubscriptionDetail.vue (인증 필요)
+/profile              Profile.vue      (인증 필요)
+
+
+==============================================
+## Pinia 스토어 구성
+==============================================
+
+[authStore]
+- state: user, token, isLoggedIn
+- actions: login(), logout(), signup(), fetchMe()
+- 로그인 시 token → localStorage 저장
+- 앱 시작 시 localStorage에서 token 복원
+
+[accountStore]
+- state: balance, transactions
+- actions: fetchBalance(), fetchHistory()
+- axios로 /api/accounts/me 호출
+
+[subscriptionStore]
+- state: subscriptions, products
+- actions: fetchProducts(), fetchMySubscriptions(),
+           subscribe(), cancel()
+- 예상 이율 계산 함수 포함 (팀 현재 승률 기준)
+
+
+==============================================
+## 개발 순서 추천 (바이브 코딩 기준)
+==============================================
+
+1단계: 백엔드 기반
+  - DB 스키마 설계 및 Prisma 마이그레이션
+  - 회원가입 / 로그인 / JWT 인증 API
+
+2단계: 핵심 도메인 API
+  - KBO 팀 데이터 시딩
+  - 계좌 생성 로직
+  - 예금 가입 / 조회 / 해지 API
+
+3단계: 이율 계산 로직 (백엔드)
+  - 상품 A / B / C 각각 계산 함수 구현
+  - 예상 이율 미리보기 API
+
+4단계: KBO 데이터 연동
+  - 경기 결과 크롤링 or API 연동
+  - Cron Job으로 매일 자동 업데이트
+
+5단계: Vue3 프론트엔드
+  - Pinia 스토어 + Axios 세팅
+  - 라우터 + 인증 가드
+  - 페이지별 컴포넌트 구현
+
+6단계: 만기 정산 Cron Job
+  - 만기 도래 구독 조회
+  - 이자 계산 후 계좌 입금 처리
+
+==============================================
